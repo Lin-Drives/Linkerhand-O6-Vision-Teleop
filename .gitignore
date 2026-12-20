@@ -1,0 +1,21 @@
+# Local Python / test state
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Generated dashboard screenshots and caches
+.artifacts/snapshots/
+.artifacts/mplconfig/
+
+# Personal calibration captured on the machine running the demo
+config/calibration.json
+
+# macOS metadata
+.DS_Store
+
+# Third-party hand materials / SDK / downloaded models.  These stay local and
+# are not part of the application repository.
+Linker Hand资料/
+vendor/
+models/

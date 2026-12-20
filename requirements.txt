@@ -1,0 +1,9 @@
+# Runtime + test dependencies for the O6 gesture teleoperation demo.
+# The project convention is to install these into the shared environment:
+#   /Users/hpp/Work/05_Tools/Python/venvs/common/bin/python -m pip install -r requirements.txt
+# (see /Users/hpp/Work/05_Tools/Python/env.zsh).
+mediapipe==0.10.21
+numpy<2
+PyYAML>=6,<7
+pyserial>=3.5
+pytest>=8,<9
