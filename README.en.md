@@ -50,13 +50,18 @@ installed into the shared environment used by the gesture demo:
 | Camera gesture demo | Shared `common` on this machine | Python 3.12.16; MediaPipe 0.10.21; OpenCV 4.10; NumPy 1.26.4; PyYAML 6.0.5; pyserial 3.5; pytest 8.4.2 |
 | MuJoCo simulation study | Dedicated `linker-sim-mujoco` venv | Python 3.12.16; MuJoCo 4.2.0; linker-sim-mujoco 2.2.0; linker-sim-assets v2.0.0 |
 
-The gesture demo uses the shared environment (no `.venv` inside the repository):
+The examples use `$TOOLS_ROOT` as a placeholder for the local directory that
+holds the tools and the isolated venvs. Set it first:
 
 ```bash
-PY=/Users/hpp/Work/05_Tools/Python/venvs/common/bin/python
+export TOOLS_ROOT=/path/to/tools
+PY="$TOOLS_ROOT/Python/venvs/common/bin/python"
 $PY --version
 $PY -c "import cv2, mediapipe, yaml, serial; print(cv2.__version__, mediapipe.__version__)"
 ```
+
+The gesture demo uses the shared environment (no `.venv` inside the repository);
+do not install the simulation stack's dependencies there:
 
 Dependencies are listed in [requirements.txt](requirements.txt). If the shared
 environment is missing packages:
@@ -65,21 +70,22 @@ environment is missing packages:
 $PY -m pip install -r requirements.txt
 ```
 
-**Current validation host**: macOS 15.7.4, arm64 (Apple M3). Those paths are the
-shared tools paths on this machine; other machines should use their own paths and
-recreate the environments from [requirements.txt](requirements.txt) and
+**Current validation host**: macOS 15.7.4, arm64 (Apple M3). `$TOOLS_ROOT` is a
+placeholder; other machines should use their own tools directory and recreate the
+environments from [requirements.txt](requirements.txt) and
 [sim/README.en.md](sim/README.en.md). The built-in `SimulatedHand` is only an
 in-memory record of target poses, not a physics simulation.
 
 ## Simulation study (MuJoCo, separate environment)
 
-The real MuJoCo environment lives under the tools path and is deliberately isolated
-from the shared `common` environment:
+The real MuJoCo environment lives under a separate tools directory (still written as
+`$TOOLS_ROOT` below) and is deliberately isolated from the shared `common`
+environment:
 
 ```text
-Repo:   /Users/hpp/Work/05_Tools/Simulation/linker-sim-mujoco
-Assets: /Users/hpp/Work/05_Tools/Simulation/linker-sim-assets   (v2.0.0)
-venv:   /Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco
+Repo:   $TOOLS_ROOT/Simulation/linker-sim-mujoco
+Assets: $TOOLS_ROOT/Simulation/linker-sim-assets   (v2.0.0)
+venv:   $TOOLS_ROOT/Python/venvs/linker-sim-mujoco
 ```
 
 ### Current simulation conditions
@@ -96,7 +102,7 @@ venv:   /Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco
 
 - For paths, rebuild steps and `doctor` / `play` commands, see
   [sim/README.en.md](sim/README.en.md) and
-  `/Users/hpp/Work/05_Tools/Simulation/README.md`.
+  `$TOOLS_ROOT/Simulation/README.md`.
 - Minimal "pure MuJoCo + O6" script:
   [sim/o6_mujoco_standalone.py](sim/o6_mujoco_standalone.py).
 - Chinese simulation notes: [sim/README.md](sim/README.md).

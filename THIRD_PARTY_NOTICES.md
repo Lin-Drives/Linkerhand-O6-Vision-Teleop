@@ -74,7 +74,7 @@ from Linker Sim's `linker_sim_mujoco.hand.PRESETS` (Apache-2.0,
 <https://github.com/linker-bot/linker-sim-mujoco>). The script expects the
 standalone O6 MJCF and meshes from
 <https://github.com/linker-bot/linker-sim-assets> (tag `v2.0.0`, Apache-2.0),
-which are installed locally under `/Users/hpp/Work/05_Tools/Simulation/` and
+which are installed locally under `$TOOLS_ROOT/Simulation/` and
 are **not** vendored in this repository. The full simulation environment has
 its own licenses and third-party notices; see that checkout for details.
 

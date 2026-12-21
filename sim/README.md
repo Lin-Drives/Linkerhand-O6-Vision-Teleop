@@ -3,29 +3,34 @@
 中文 | [English](README.en.md)
 
 这个目录是独立于真实灵巧手 demo 的仿真入口。仿真环境不装在项目的共享 `common`
-venv 里，而是放在 tools 路径下：
+venv 里，而是放在单独的 tools 目录下。下文用 `$TOOLS_ROOT` 作为这个目录的占位符；
+首次使用先设置它：
+
+```bash
+export TOOLS_ROOT=/path/to/tools
+```
 
 ```text
-仓库：  /Users/hpp/Work/05_Tools/Simulation/linker-sim-mujoco
-资产：  /Users/hpp/Work/05_Tools/Simulation/linker-sim-assets   (v2.0.0)
-venv：  /Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco
+仓库：  $TOOLS_ROOT/Simulation/linker-sim-mujoco
+资产：  $TOOLS_ROOT/Simulation/linker-sim-assets   (v2.0.0)
+venv：  $TOOLS_ROOT/Python/venvs/linker-sim-mujoco
 ```
 
 完整的路径说明、安装和重建命令见
-`/Users/hpp/Work/05_Tools/Simulation/README.md`。仓库与 venv 的对应关系也在
-`05_Tools/Python/README.md` 里登记了。
+`$TOOLS_ROOT/Simulation/README.md`。仓库与 venv 的对应关系也在
+`$TOOLS_ROOT/Python/README.md` 里登记了。
 
 ## 1. 运行最小 O6 脚本
 
 ```bash
-PY=/Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco/bin/python
+PY="$TOOLS_ROOT/Python/venvs/linker-sim-mujoco/bin/python"
 $PY sim/o6_mujoco_standalone.py
 ```
 
 默认读取：
 
 ```text
-/Users/hpp/Work/05_Tools/Simulation/linker-sim-assets/hands/o6/o6_right.xml
+$TOOLS_ROOT/Simulation/linker-sim-assets/hands/o6/o6_right.xml
 ```
 
 也可以用 `--model`（或环境变量 `LINKER_O6_MJCF`）换成其他 MJCF：
@@ -63,17 +68,17 @@ close command : thumb pitch=0.450 thumb yaw=1.200 ...
 **只看 O6 单手（纯 MuJoCo Studio）：**
 
 ```bash
-cd /Users/hpp/Work/05_Tools/Simulation/linker-sim-assets
-/Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco/bin/mujoco-studio \
+cd $TOOLS_ROOT/Simulation/linker-sim-assets
+$TOOLS_ROOT/Python/venvs/linker-sim-mujoco/bin/mujoco-studio \
   --gfx web --model hands/o6/o6_right.xml --port 8091
 ```
 
 **看完整 LW-v0 工作站（双臂 + 双手 + 桌面 + 盒子）：**
 
 ```bash
-cd /Users/hpp/Work/05_Tools/Simulation/linker-sim-mujoco
-export WARP_CACHE_PATH=/Users/hpp/Work/05_Tools/Simulation/.cache/warp
-/Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco/bin/linker-sim-mujoco \
+cd $TOOLS_ROOT/Simulation/linker-sim-mujoco
+export WARP_CACHE_PATH=$TOOLS_ROOT/Simulation/.cache/warp
+$TOOLS_ROOT/Python/venvs/linker-sim-mujoco/bin/linker-sim-mujoco \
   play --port 8090
 ```
 

@@ -37,13 +37,16 @@
 | 摄像头手势 demo | 本机共享 `common` | Python 3.12.16；MediaPipe 0.10.21；OpenCV 4.10；NumPy 1.26.4；PyYAML 6.0.5；pyserial 3.5；pytest 8.4.2 |
 | MuJoCo 仿真学习 | 独立 `linker-sim-mujoco` venv | Python 3.12.16；MuJoCo 4.2.0；linker-sim-mujoco 2.2.0；linker-sim-assets v2.0.0 |
 
-手势 demo 使用共享环境（不在仓库内创建 `.venv`）：
+下文用 `$TOOLS_ROOT` 作为占位符，指本机存放工具和独立 venv 的根目录。首次使用先设置它，再运行命令：
 
 ```bash
-PY=/Users/hpp/Work/05_Tools/Python/venvs/common/bin/python
+export TOOLS_ROOT=/path/to/tools
+PY="$TOOLS_ROOT/Python/venvs/common/bin/python"
 $PY --version
 $PY -c "import cv2, mediapipe, yaml, serial; print(cv2.__version__, mediapipe.__version__)"
 ```
+
+手势 demo 使用共享环境（不在仓库内创建 `.venv`），不要安装仿真栈的依赖：
 
 依赖见 [requirements.txt](requirements.txt)。如果共享环境缺少依赖：
 
@@ -51,16 +54,16 @@ $PY -c "import cv2, mediapipe, yaml, serial; print(cv2.__version__, mediapipe.__
 $PY -m pip install -r requirements.txt
 ```
 
-**当前验证主机**：macOS 15.7.4，arm64（Apple M3）。上述路径是本机共享工具路径；其他机器应使用自己的路径，并按 [requirements.txt](requirements.txt) 和 [sim/README.md](sim/README.md) 重建。内置 `SimulatedHand` 只是内存中的目标姿态记录，不是物理仿真。
+**当前验证主机**：macOS 15.7.4，arm64（Apple M3）。`$TOOLS_ROOT` 只是占位符；其他机器应使用自己的 tools 目录，并按 [requirements.txt](requirements.txt) 和 [sim/README.md](sim/README.md) 重建。内置 `SimulatedHand` 只是内存中的目标姿态记录，不是物理仿真。
 
 ## 仿真学习（MuJoCo，独立环境）
 
-真正的 MuJoCo 学习环境放在 tools 路径下，刻意不与上面的共享 `common` 环境混装：
+真正的 MuJoCo 学习环境放在单独的 tools 目录（下文仍用 `$TOOLS_ROOT` 表示），刻意不与上面的共享 `common` 环境混装：
 
 ```text
-仓库：  /Users/hpp/Work/05_Tools/Simulation/linker-sim-mujoco
-资产：  /Users/hpp/Work/05_Tools/Simulation/linker-sim-assets   (v2.0.0)
-venv：  /Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco
+仓库：  $TOOLS_ROOT/Simulation/linker-sim-mujoco
+资产：  $TOOLS_ROOT/Simulation/linker-sim-assets   (v2.0.0)
+venv：  $TOOLS_ROOT/Python/venvs/linker-sim-mujoco
 ```
 
 ### 当前仿真条件
@@ -75,7 +78,7 @@ venv：  /Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco
 | 当前阶段 | 只打通“摄像头 → 6 个 0..1 信号 → 仿真 O6 手本体”；暂不接双臂、MCP、Isaac、强化学习或真机 |
 | 明确限制 | CPU 版不渲染相机传感器图像；纯 MuJoCo 最小脚本使用 MJCF 的 position actuator，不是官方自锁电机模型，也不是真机 0..255 语义；仿真结果不构成真机验证 |
 
-- 环境路径、重建、`doctor` 和 `play` 命令见 [sim/README.md](sim/README.md) 与 `/Users/hpp/Work/05_Tools/Simulation/README.md`。
+- 环境路径、重建、`doctor` 和 `play` 命令见 [sim/README.md](sim/README.md) 与 `$TOOLS_ROOT/Simulation/README.md`。
 - 最小“纯 MuJoCo + O6”脚本：[sim/o6_mujoco_standalone.py](sim/o6_mujoco_standalone.py)。
 - 英文版仿真说明：[sim/README.en.md](sim/README.en.md)。
 - 这部分的验证结果（`doctor`、`play`、O6 standalone viewer）记录在 [sim/README.md](sim/README.md) 中。

@@ -4,29 +4,34 @@
 
 This directory is the simulation entry point, separate from the real-hand demo.
 The simulation environment is intentionally not installed into the project's
-shared `common` venv; it lives under the tools path:
+shared `common` venv; it lives under a separate tools directory, written below as
+the placeholder `$TOOLS_ROOT`. Set it first:
+
+```bash
+export TOOLS_ROOT=/path/to/tools
+```
 
 ```text
-Repo:   /Users/hpp/Work/05_Tools/Simulation/linker-sim-mujoco
-Assets: /Users/hpp/Work/05_Tools/Simulation/linker-sim-assets   (v2.0.0)
-venv:   /Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco
+Repo:   $TOOLS_ROOT/Simulation/linker-sim-mujoco
+Assets: $TOOLS_ROOT/Simulation/linker-sim-assets   (v2.0.0)
+venv:   $TOOLS_ROOT/Python/venvs/linker-sim-mujoco
 ```
 
 For the complete path notes, installation and rebuild commands, see
-`/Users/hpp/Work/05_Tools/Simulation/README.md`. The repo-to-venv mapping is
-also registered in `05_Tools/Python/README.md`.
+`$TOOLS_ROOT/Simulation/README.md`. The repo-to-venv mapping is
+also registered in `$TOOLS_ROOT/Python/README.md`.
 
 ## 1. Run the minimal O6 script
 
 ```bash
-PY=/Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco/bin/python
+PY="$TOOLS_ROOT/Python/venvs/linker-sim-mujoco/bin/python"
 $PY sim/o6_mujoco_standalone.py
 ```
 
 By default it reads:
 
 ```text
-/Users/hpp/Work/05_Tools/Simulation/linker-sim-assets/hands/o6/o6_right.xml
+$TOOLS_ROOT/Simulation/linker-sim-assets/hands/o6/o6_right.xml
 ```
 
 Use `--model` (or the `LINKER_O6_MJCF` environment variable) to point at another
@@ -68,17 +73,17 @@ real-hardware behavior from it.
 **O6 hand only (pure MuJoCo Studio):**
 
 ```bash
-cd /Users/hpp/Work/05_Tools/Simulation/linker-sim-assets
-/Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco/bin/mujoco-studio \
+cd $TOOLS_ROOT/Simulation/linker-sim-assets
+$TOOLS_ROOT/Python/venvs/linker-sim-mujoco/bin/mujoco-studio \
   --gfx web --model hands/o6/o6_right.xml --port 8091
 ```
 
 **Full LW-v0 workstation (two arms + two hands + table + box):**
 
 ```bash
-cd /Users/hpp/Work/05_Tools/Simulation/linker-sim-mujoco
-export WARP_CACHE_PATH=/Users/hpp/Work/05_Tools/Simulation/.cache/warp
-/Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco/bin/linker-sim-mujoco \
+cd $TOOLS_ROOT/Simulation/linker-sim-mujoco
+export WARP_CACHE_PATH=$TOOLS_ROOT/Simulation/.cache/warp
+$TOOLS_ROOT/Python/venvs/linker-sim-mujoco/bin/linker-sim-mujoco \
   play --port 8090
 ```
 

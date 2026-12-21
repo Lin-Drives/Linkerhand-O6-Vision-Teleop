@@ -16,6 +16,9 @@ with the official motor model, use ``linker-sim-mujoco play``.
 
 The preset values are the O6 shaft targets from
 ``linker_sim_mujoco.hand.PRESETS`` (Linker Sim, Apache-2.0).
+
+The model path comes from ``--model``, ``LINKER_O6_MJCF``, or
+``$TOOLS_ROOT/Simulation/linker-sim-assets/hands/o6/o6_right.xml``.
 """
 
 from __future__ import annotations
@@ -23,17 +26,29 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
-from typing import Sequence
+from typing import Optional, Sequence
 
 import mujoco
 
-# This machine's pinned asset checkout.  Override with --model or LINKER_O6_MJCF.
-DEFAULT_MODEL = Path(
-    os.environ.get(
-        "LINKER_O6_MJCF",
-        "/Users/hpp/Work/05_Tools/Simulation/linker-sim-assets/hands/o6/o6_right.xml",
-    )
-)
+
+def default_model_path() -> Optional[Path]:
+    override = os.environ.get("LINKER_O6_MJCF")
+    if override:
+        return Path(override)
+    tools_root = os.environ.get("TOOLS_ROOT")
+    if tools_root:
+        return (
+            Path(tools_root)
+            / "Simulation"
+            / "linker-sim-assets"
+            / "hands"
+            / "o6"
+            / "o6_right.xml"
+        )
+    return None
+
+
+DEFAULT_MODEL = default_model_path()
 
 # Shaft order used by the official presets: thumb pitch, thumb yaw, then fingers.
 SHAFTS = ("thumb pitch", "thumb yaw", "index", "middle", "ring", "pinky")
@@ -91,7 +106,10 @@ def main() -> int:
         "--model",
         type=Path,
         default=DEFAULT_MODEL,
-        help=f"path to o6_right.xml (default: {DEFAULT_MODEL})",
+        help=(
+            "path to o6_right.xml (default: $LINKER_O6_MJCF, or "
+            "$TOOLS_ROOT/Simulation/linker-sim-assets/hands/o6/o6_right.xml)"
+        ),
     )
     parser.add_argument(
         "--settle-seconds",
@@ -108,6 +126,10 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.model is None:
+        parser.error(
+            "no model path: pass --model, set LINKER_O6_MJCF, or set TOOLS_ROOT"
+        )
     if not args.model.exists():
         parser.error(f"model file not found: {args.model}")
 

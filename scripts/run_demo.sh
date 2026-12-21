@@ -3,7 +3,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON="${PYTHON:-/Users/hpp/Work/05_Tools/Python/venvs/common/bin/python}"
+if [[ -z "${PYTHON:-}" ]]; then
+  if [[ -n "${TOOLS_ROOT:-}" ]]; then
+    PYTHON="$TOOLS_ROOT/Python/venvs/common/bin/python"
+  else
+    echo "Set PYTHON=/path/to/python or TOOLS_ROOT=/path/to/tools." >&2
+    echo "See README.md for the recommended Python environment." >&2
+    exit 1
+  fi
+fi
 
 if [[ ! -x "$PYTHON" ]]; then
   echo "Python interpreter not found or not executable: $PYTHON" >&2
