@@ -324,7 +324,11 @@ def _draw_strip(canvas: np.ndarray, state: UIState) -> None:
         bar_y = STRIP_Y + 104
         _panel_rect(canvas, bar_x1, bar_y, bar_x2, bar_y + 10, CARD)
         _panel_rect(canvas, bar_x1, bar_y, bar_x1 + int((bar_x2 - bar_x1) * progress), bar_y + 10, AMBER)
-        countdown = f"{calibration.phase_remaining:3.1f}s   samples open={calibration.open_samples} fist={calibration.fist_samples}"
+        countdown = (
+            f"{calibration.phase_remaining:3.1f}s   samples "
+            f"open={calibration.open_samples} fist={calibration.fist_samples} "
+            f"pinch={calibration.pinch_samples}"
+        )
         _text(canvas, countdown, (left, STRIP_Y + 140), 0.4, MUTED)
         _text(canvas, "C cancels", (CAMERA_WIDTH - 110, STRIP_Y + 140), 0.4, MUTED)
         return

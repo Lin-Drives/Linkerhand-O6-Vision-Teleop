@@ -35,6 +35,7 @@ from .features import (
 )
 from .gestures import GestureEngine, GestureEvent, classify_gesture
 from .hand.base import HandError
+from .hand.background import BackgroundHandDriver
 from .hand.o6_rs485 import O6RS485Driver
 from .hand.simulator import SimulatedHand
 from .mapping import preset_pose, signals_to_raw_pose
@@ -63,7 +64,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Dashboard keys:\n"
             "  SPACE  arm / pause output to the hand\n"
-            "  C      start or cancel the open/fist calibration wizard\n"
+            "  C      start or cancel the open/fist/pinch calibration wizard\n"
             "  M      toggle FOLLOW / PRESET mode\n"
             "  S      save a dashboard screenshot\n"
             "  ESC/Q  quit (use Ctrl+C from a terminal if the window is hidden)\n"
@@ -135,7 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--calibrate",
         action="store_true",
-        help="start with the open/fist calibration wizard (hand output stays paused)",
+        help="start with the open/fist/pinch calibration wizard (hand output stays paused)",
     )
     parser.add_argument(
         "--auto-arm",
@@ -385,7 +386,13 @@ class Demo:
             return fallback, "default ranges", path
         if normalizer is None:
             return fallback, "default ranges", path
+        if normalizer.pinch_threshold is not None:
+            config.gestures.thresholds.pinch_ratio = float(
+                normalizer.pinch_threshold
+            )
         print(f"Loaded calibration: {path}")
+        if normalizer.pinch_threshold is not None:
+            print(f"Pinch threshold: {normalizer.pinch_threshold:.3f}")
         return normalizer, "personal calibration", path
 
     def _make_source(self):
@@ -399,13 +406,21 @@ class Demo:
         if self.driver_is_sim:
             return SimulatedHand(verbose=self.args.verbose)
         config = self.config
-        return O6RS485Driver(
+        driver = O6RS485Driver(
             port=self.port,
             slave_id=config.hand.slave_id,
             baudrate=config.hand.baudrate,
             timeout=config.hand.timeout,
             frame_gap=config.hand.frame_gap,
             expected_side=config.hand.side,
+        )
+        # Target writes are moved off the camera/render thread; a slow or lost
+        # reply now costs latency, not a frozen dashboard.  Reads and identity
+        # probing still go straight to the serial driver.
+        return BackgroundHandDriver(
+            driver,
+            retries=config.hand.write_retries,
+            retry_delay=config.hand.write_retry_delay,
         )
 
     # -- main loop ------------------------------------------------------
@@ -564,11 +579,12 @@ class Demo:
             if sent is not None:
                 self._commands += 1
         except Exception as exc:  # keep the window alive and stop sending
-            self._disarm(now, announce=False)
-            self._set_message(f"Hand write failed: {exc}", now, 6.0)
-            print(f"error: hand write failed: {exc}", file=sys.stderr)
-            if self.args.verbose:
-                traceback.print_exc()
+            self._handle_hand_failure(exc, now)
+        else:
+            poll = getattr(self.driver, "poll_failure", None)
+            failure = poll() if callable(poll) else None
+            if failure is not None and self._armed:
+                self._handle_hand_failure(failure, now)
 
         self._update_state(now, observations, selected, gesture)
         return render(frame, self.state)
@@ -683,6 +699,15 @@ class Demo:
         return label, min(1.0, max(0.0, progress))
 
     # -- state transitions ----------------------------------------------
+    def _handle_hand_failure(self, exc: BaseException, now: float) -> None:
+        """Stop sending after an exhausted serial retry budget."""
+
+        self._disarm(now, announce=False)
+        self._set_message(f"Hand write failed: {exc}", now, 6.0)
+        print(f"error: hand write failed: {exc}", file=sys.stderr)
+        if self.args.verbose:
+            traceback.print_exc()
+
     def _handle_event(self, event: GestureEvent, now: float) -> None:
         if event.kind == "mode_switch":
             self._set_event(f"MODE -> {event.mode.upper()}", now)
@@ -726,6 +751,9 @@ class Demo:
         if now is None:
             now = time.perf_counter()
         try:
+            clear_failure = getattr(self.driver, "clear_failure", None)
+            if callable(clear_failure):
+                clear_failure()
             self.driver.configure_motion(
                 int(self.config.hand.speed), int(self.config.hand.torque)
             )
@@ -745,6 +773,9 @@ class Demo:
         was_armed = self._armed
         if self.controller is not None:
             self.controller.disarm()
+        cancel_pending = getattr(self.driver, "cancel_pending", None)
+        if callable(cancel_pending):
+            cancel_pending()
         self._armed = False
         if self.engine is not None:
             self.engine.reset_candidate()
@@ -774,7 +805,10 @@ class Demo:
         self._calibration = CalibrationSession(start_time=now)
         self.state.calibration = None
         self._set_event("CALIBRATING", now)
-        print("Calibration started: hold the hand OPEN, then make a FIST.")
+        print(
+            "Calibration started: hold the hand OPEN, then make a FIST, "
+            "then an OK pinch (thumb and index tips together)."
+        )
 
     def _finish_calibration(self, status: CalibrationStatus, now: float) -> None:
         session = self._calibration
@@ -784,7 +818,8 @@ class Demo:
             return
         try:
             normalizer, note = session.captured.build_normalizer(
-                fallback=self.normalizer
+                fallback=self.normalizer,
+                expect_pinch=True,
             )
         except CalibrationError as exc:
             self._set_message(f"Calibration failed: {exc}", now, 8.0)
@@ -793,6 +828,16 @@ class Demo:
 
         self.normalizer = normalizer
         self.calibration_source = "personal calibration"
+        if normalizer.pinch_threshold is None:
+            # The pinch phase was not usable; keep the threshold that was in
+            # effect (the default or a previous calibration) and persist it.
+            normalizer.pinch_threshold = float(
+                self.config.gestures.thresholds.pinch_ratio
+            )
+        else:
+            self.config.gestures.thresholds.pinch_ratio = float(
+                normalizer.pinch_threshold
+            )
         save_problem: Optional[str] = None
         if self.calibration_path is not None:
             try:
@@ -802,6 +847,7 @@ class Demo:
                     {
                         "open": int(status.open_samples),
                         "fist": int(status.fist_samples),
+                        "pinch": int(status.pinch_samples),
                     },
                 )
                 print(f"Saved calibration: {self.calibration_path}")
@@ -816,13 +862,14 @@ class Demo:
 
         if note:
             print(f"Calibration note: {note}")
+        print(f"Pinch threshold: {normalizer.pinch_threshold:.3f}")
         print(
             "Calibration applied. Output is still paused; press SPACE to arm."
         )
 
         if note:
             self._set_message(
-                "Calibration applied; some joints use defaults (see console)",
+                "Calibration applied; some values use fallbacks (see console)",
                 now,
                 6.0,
             )

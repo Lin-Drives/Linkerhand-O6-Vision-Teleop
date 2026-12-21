@@ -1,5 +1,7 @@
 # Linker Hand O6 Vision Teleop
 
+中文 | [English](README.en.md)
+
 用笔记本摄像头识别手势，实时控制 **Linker Hand O6（右手，6 主动自由度，RS485/Modbus RTU）** 的手势遥操作 demo。
 
 数据流：`摄像头 → MediaPipe 手部关键点 → 6 个关节连续信号 → One-Euro 平滑 + 速率限制 → Modbus RTU / 内置仿真器 → 灵巧手`。
@@ -19,15 +21,23 @@
 - FOLLOW（连续跟随）与 PRESET（手势触发预设姿态）两种模式
 - VICTORY 长按切换模式；FIST / OPEN PALM / POINT / OK 长按触发预设
 - One-Euro 滤波、6 关节斜率限制、心跳重发、最小发送间隔
+- 真机目标写入后台线程（最新目标优先），串口写失败有界重试，避免一次串口超时冻结界面
 - 内置 O6 RS485 Modbus RTU 驱动、只读设备探测、仿真器
-- 开合手标定向导：`config/calibration.json` 持久化个人范围，按 SPACE 才会真正发送
+- 开合手 + 捏合标定向导：`config/calibration.json` 持久化个人范围与 OK 捏合阈值，按 SPACE 才会真正发送
 - 安全约束：仿真器默认解锁；真机默认预览不发送，必须按 SPACE 显式 arm；手丢失时保持最后目标，写失败时停止发送
 - 清晰的界面提示、键盘截图、无窗口模式、快照输出
 - 单元测试 + 假串口协议测试 + 样例图片端到端测试
 
-## 环境
+## 环境与验证条件
 
-本机统一使用共享环境，不在仓库内创建 `.venv`：
+本项目使用两套彼此隔离的 Python 环境，仿真的依赖不会安装到手势 demo 的共享环境里：
+
+| 用途 | 环境 | 关键依赖 |
+|---|---|---|
+| 摄像头手势 demo | 本机共享 `common` | Python 3.12.16；MediaPipe 0.10.21；OpenCV 4.10；NumPy 1.26.4；PyYAML 6.0.5；pyserial 3.5；pytest 8.4.2 |
+| MuJoCo 仿真学习 | 独立 `linker-sim-mujoco` venv | Python 3.12.16；MuJoCo 4.2.0；linker-sim-mujoco 2.2.0；linker-sim-assets v2.0.0 |
+
+手势 demo 使用共享环境（不在仓库内创建 `.venv`）：
 
 ```bash
 PY=/Users/hpp/Work/05_Tools/Python/venvs/common/bin/python
@@ -41,7 +51,34 @@ $PY -c "import cv2, mediapipe, yaml, serial; print(cv2.__version__, mediapipe.__
 $PY -m pip install -r requirements.txt
 ```
 
-当前共享环境为 Python 3.12.16，已安装 MediaPipe 0.10.21、OpenCV 4.10、NumPy 1.26.4、PyYAML 6.0.5、pyserial 3.5、pytest 8.4.2。
+**当前验证主机**：macOS 15.7.4，arm64（Apple M3）。上述路径是本机共享工具路径；其他机器应使用自己的路径，并按 [requirements.txt](requirements.txt) 和 [sim/README.md](sim/README.md) 重建。内置 `SimulatedHand` 只是内存中的目标姿态记录，不是物理仿真。
+
+## 仿真学习（MuJoCo，独立环境）
+
+真正的 MuJoCo 学习环境放在 tools 路径下，刻意不与上面的共享 `common` 环境混装：
+
+```text
+仓库：  /Users/hpp/Work/05_Tools/Simulation/linker-sim-mujoco
+资产：  /Users/hpp/Work/05_Tools/Simulation/linker-sim-assets   (v2.0.0)
+venv：  /Users/hpp/Work/05_Tools/Python/venvs/linker-sim-mujoco
+```
+
+### 当前仿真条件
+
+| 项目 | 当前值 / 说明 |
+|---|---|
+| 平台 | Apple Silicon Mac（本项目在 M3 上验证）；仿真栈不支持 Intel Mac |
+| 物理引擎 | MuJoCo 4.2.0，CPU 运行，无需 GPU |
+| Linker 仿真栈 | `linker-sim-mujoco` 2.2.0；官方 `linker-lw-v0` 2.0.0 资产 |
+| 模型 | LW-v0 双臂工作站（两条 AR5 臂 + 两只 O6、桌面、相机安装位）；独立 O6 右手 MJCF |
+| 已验证 | `doctor` 全部通过；`play` 浏览器 viewer 可操作（按 `2` 握拳后接触数从 4 变为 8）；`mujoco-studio --gfx web` 可打开独立 O6 |
+| 当前阶段 | 只打通“摄像头 → 6 个 0..1 信号 → 仿真 O6 手本体”；暂不接双臂、MCP、Isaac、强化学习或真机 |
+| 明确限制 | CPU 版不渲染相机传感器图像；纯 MuJoCo 最小脚本使用 MJCF 的 position actuator，不是官方自锁电机模型，也不是真机 0..255 语义；仿真结果不构成真机验证 |
+
+- 环境路径、重建、`doctor` 和 `play` 命令见 [sim/README.md](sim/README.md) 与 `/Users/hpp/Work/05_Tools/Simulation/README.md`。
+- 最小“纯 MuJoCo + O6”脚本：[sim/o6_mujoco_standalone.py](sim/o6_mujoco_standalone.py)。
+- 英文版仿真说明：[sim/README.en.md](sim/README.en.md)。
+- 这部分的验证结果（`doctor`、`play`、O6 standalone viewer）记录在 [sim/README.md](sim/README.md) 中。
 
 ## 快速开始
 
@@ -97,7 +134,7 @@ export O6_PORT=/dev/cu.usbserial-XXXX
 | 按键 | 作用 |
 |---|---|
 | `SPACE` | arm / 暂停发送（真机默认暂停，需要显式 arm） |
-| `C` | 开始或取消开合手标定（标定期间不发送指令） |
+| `C` | 开始或取消开合手/捏合标定（标定期间不发送指令） |
 | `M` | 切换 FOLLOW / PRESET 模式 |
 | `S` | 保存当前画面到 `.artifacts/snapshots/` |
 | `ESC` / `Q` | 退出 |
@@ -131,14 +168,15 @@ export O6_PORT=/dev/cu.usbserial-XXXX
 默认使用内置原始范围（成年人一般够用）。想提高个人手型适配：
 
 1. 确保画面中只有你的右手（或使用 `--any-hand` / 修改 `tracker.hand`）。
-2. 按 `C`，先保持张开手，再握拳，总时长约 6.4 秒（1.2 秒准备 + 2 秒采样，两阶段）。
+2. 按 `C`，依次保持张开手、握拳、做 OK 捏合（拇指与食指指尖相触、其余手指张开），总时长约 9.6 秒（每阶段 1.2 秒准备 + 2 秒采样，共三阶段）。
 3. 结束后把标定写入 `config/calibration.json`。输出仍保持暂停，按 `SPACE` arm。
-4. 下次启动会自动加载 `config/calibration.json`（路径来自 `features.calibration_file`）。
+4. 下次启动会自动加载 `config/calibration.json`（路径来自 `features.calibration_file`），并把保存的捏合阈值应用到 OK 手势。
 
 一些约束：
 
 - 某根手指在张开/握拳之间没有足够位移时，该关节退回默认范围，并在终端提示。
 - 六个关节全部都没有明显位移时，标定失败，不会覆盖已有文件。
+- 捏合阶段没有采集到足够样本、或 OK 明显不够接近时，不会覆盖已有捏合阈值（继续使用默认/上次值），终端会提示。
 - 标定文件被 `.gitignore` 忽略，属于本机个人数据。
 - `--no-calibration` 本次运行忽略已保存标定，使用内置范围；标定能力仍保留。
 - `--calibrate` 启动时直接进入标定向导。
@@ -167,6 +205,8 @@ hand:
   port: null          # 真机串口；null = 仿真器
   slave_id: 0x27      # 右手；左手 0x28
   baudrate: 115200
+  write_retries: 2       # 额外重试次数；写入在后台线程，不阻塞界面
+  write_retry_delay: 0.05
   speed: 150
   torque: 100
   soft_limits: { ... }
@@ -205,23 +245,34 @@ python -m gesture_hand [--config PATH]
 - O6 驱动的假串口往返：身份读取、左右手校验、力矩/速度写入、目标写入、超时/异常
 - 手势分类、VICTORY 切换锁、PRESET 释放后重触发、短时丢帧候选保持
 - 平滑/斜率限制、心跳、未 arm 不写、disarm 停止写入
-- 特征归一化、开合手标定、保存/加载、标定失败保护
+- 后台写入：最新目标覆盖、非阻塞入队、有界重试、失败锁存与清除
+- 特征归一化、开合手 + 捏合标定、保存/加载、捏合阈值持久化、标定失败保护
 - UI 渲染（摄像头帧、标定界面、无帧）
 - MediaPipe + 样例图片的端到端运行与 PRESET 触发
 
 ## 验证状态
 
+验证日期：2026-12-21。
+
 在本机共享 `common` 环境中已验证：
 
-- 完整测试套件通过
-- 仿真器 + 样例图片（VICTORY / OPEN PALM / FIST 等）的端到端运行
+- 完整测试套件通过（67 passed）
+- 内置仿真器 + 样例图片（VICTORY / OPEN PALM / FIST 等）的端到端运行
 - 标定状态、跟随/预设两套 UI 快照
 - O6 驱动通过内存 Modbus 从站测试（包括读响应 CRC 的修复）
+
+在独立的 `linker-sim-mujoco` 环境中已验证：
+
+- `linker-sim-mujoco doctor` 全部通过；LW-v0 2.0.0，MuJoCo 4.2.0，1 秒仿真约 15× 实时（单线程 CPU）
+- `play` 的浏览器 viewer 正常加载；按 `2` 后右手握拳，接触数从 4 变为 8
+- `mujoco-studio --gfx web` 可打开独立 O6 MJCF
+- 纯 MuJoCo + O6 最小脚本可执行 open / close / pinch；`close` 的拇指 yaw 因接触停在约 0.72 rad（指令 1.2），属于预期接触阻挡
 
 **尚未在本环境验证**：
 
 - 真实摄像头实时画面（当前命令行环境没有摄像头授权，OpenCV 报 `not authorized to capture video`）
 - 真实 O6 串口通信（当前沙箱不允许打开 `/dev/cu.*`；机器上目前只看到一个 Espressif USB JTAG/串口调试设备，不确定是不是你的 RS485 适配器）
+- 仿真到真机的一致性、纯 MuJoCo 位置驱动与官方自锁电机模型的一致性
 
 接上灵巧手后请先执行：
 
@@ -235,13 +286,15 @@ python -m gesture_hand [--config PATH]
 ## 项目结构
 
 ```text
+README.md           中文说明
+README.en.md        English README
 gesture_hand/
   app.py            主程序：命令行、事件循环、按键、校准、状态机接线
   probe.py          真机只读探测入口
   camera.py         摄像头 / 视频 / 图片输入
   tracker.py        MediaPipe Hands 封装、左右手选择、骨架绘制
   features.py       6 维原始特征 + 归一化 + 标定持久化
-  calibration.py    开合手标定时序
+  calibration.py    开合手/捏合标定时序
   gestures.py       静态手势分类 + FOLLOW/PRESET 事件状态机
   mapping.py        连续信号 → O6 原始 0..255 姿态
   filters.py        One-Euro 滤波、斜率限制
@@ -250,6 +303,7 @@ gesture_hand/
   hand/
     base.py         关节顺序、姿态校验、传输接口
     simulator.py    仿真器
+    background.py   真机后台写入线程、最新目标优先、有界重试
     o6_rs485.py     O6 RS485 Modbus RTU 驱动
   protocol/
     modbus_rtu.py   纯函数编解码、CRC、异常/响应校验
@@ -259,6 +313,10 @@ scripts/
 docs/
   architecture.md   管线、状态机与安全设计
   o6-rs485.md       从官方 SDK 整理的寄存器/协议说明
+sim/
+  README.md                 独立 MuJoCo 仿真环境说明（中文）
+  README.en.md              独立 MuJoCo 仿真环境说明（English）
+  o6_mujoco_standalone.py   纯 MuJoCo + O6 最小脚本
 third_party/        MediaPipe / MediaPipe Samples 的 Apache-2.0 许可证副本
 THIRD_PARTY_NOTICES.md  第三方图片、依赖和协议来源声明
 LICENSE             MIT 许可证
@@ -270,10 +328,12 @@ LICENSE             MIT 许可证
 - 本项目只做了 **右手 6 自由度 O6** 的现场目标；配置里保留了左手（slave `0x28`）和方向校验，但未经实机验证。
 - 采用 MediaPipe Hands 图像平面关键点，不是真三维手部重建；强背光、遮挡、极快运动、手指并拢会有抖动，已在控制层加滤波和软限位。
 - 当前为开环控制：灵巧手没有把实际角度反馈回视觉/控制环，`read_angles` 仅用于探测/诊断。
+- 真机目标写入已移到后台线程；arm 时的速度/力矩配置仍是同步的，所以按下 SPACE 时可能有短暂等待/失败提示。后台线程在退出时会等待在途写入完成（受 `hand.timeout` 约束）。
 - 预设姿态是固定原始值，不经过软限位；调参时请确认机械安全。
 - 因为需要实时运行，建议在笔记本电源模式、关闭其他占带宽/摄像头程序下使用。
 - 厂商手册、官方 SDK、抓取 demo 和备用模型不随本仓库分发（留在本机并已加入 `.gitignore`）；协议细节整理见 [docs/o6-rs485.md](docs/o6-rs485.md)，原始 SDK 见 [linker-bot/linkerhand-python-sdk](https://github.com/linker-bot/linkerhand-python-sdk)。
 - `.artifacts/samples/` 保留了 10 张 MediaPipe 官方样例图作为端到端测试夹具，体积约 2.3 MB；如不希望分发可在 `.gitignore` 中排除。
+- 仿真学习环境是独立 venv、独立目录；仿真结果只用于开发和验证，不代表真机性能。真机仍需重新验证方向、限位、速度和力矩。
 
 ## 许可 / 来源
 

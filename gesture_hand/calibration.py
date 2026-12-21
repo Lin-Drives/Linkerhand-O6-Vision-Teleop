@@ -1,4 +1,4 @@
-"""Timed open/fist calibration session used by the on-screen wizard."""
+"""Timed open/fist/OK-pinch calibration session used by the on-screen wizard."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from .features import CalibrationCapture, RawFeatures
 
 @dataclass
 class CalibrationStatus:
-    phase: str  # "open" or "fist"
+    phase: str  # "open", "fist" or "pinch"
     instruction: str
     capturing: bool
     phase_remaining: float
@@ -19,6 +19,7 @@ class CalibrationStatus:
     open_samples: int
     fist_samples: int
     progress: float = 0.0
+    pinch_samples: int = 0
 
 
 @dataclass
@@ -31,7 +32,7 @@ class CalibrationSession:
 
     @property
     def phases(self) -> List[str]:
-        return ["open", "fist"]
+        return ["open", "fist", "pinch"]
 
     @property
     def phase_seconds(self) -> float:
@@ -60,24 +61,37 @@ class CalibrationSession:
                 open_samples=len(self.captured.open_samples),
                 fist_samples=len(self.captured.fist_samples),
                 progress=1.0,
+                pinch_samples=len(self.captured.pinch_samples),
             )
 
         phase = self.phases[index]
         phase_elapsed = elapsed - index * self.phase_seconds
         capturing = phase_elapsed >= float(self.prepare_seconds)
         if capturing and sample is not None:
-            if phase == "open":
-                if len(self.captured.open_samples) < 900:
-                    self.captured.open_samples.append(sample)
-            else:
-                if len(self.captured.fist_samples) < 900:
-                    self.captured.fist_samples.append(sample)
+            samples = {
+                "open": self.captured.open_samples,
+                "fist": self.captured.fist_samples,
+                "pinch": self.captured.pinch_samples,
+            }[phase]
+            if len(samples) < 900:
+                samples.append(sample)
 
-        instruction = "Hold your hand OPEN and still" if phase == "open" else "Make a FIST and hold still"
-        if not capturing:
-            instruction = (
-                "Get ready: open your hand" if phase == "open" else "Get ready: make a fist"
-            )
+        instructions = {
+            "open": (
+                "Hold your hand OPEN and still",
+                "Get ready: open your hand",
+            ),
+            "fist": (
+                "Make a FIST and hold still",
+                "Get ready: make a fist",
+            ),
+            "pinch": (
+                "Touch thumb and index fingertips together (OK sign); keep other fingers open",
+                "Get ready: make an OK pinch",
+            ),
+        }
+        hold_text, ready_text = instructions[phase]
+        instruction = hold_text if capturing else ready_text
         return CalibrationStatus(
             phase=phase,
             instruction=instruction,
@@ -88,4 +102,5 @@ class CalibrationSession:
             open_samples=len(self.captured.open_samples),
             fist_samples=len(self.captured.fist_samples),
             progress=min(1.0, elapsed / max(self.total_seconds, 1e-9)),
+            pinch_samples=len(self.captured.pinch_samples),
         )

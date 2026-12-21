@@ -83,6 +83,18 @@ def test_preset_and_startup_pose_validation(tmp_path):
         load_config(path)
 
 
+def test_write_retry_settings_are_validated(tmp_path):
+    config = load_config()
+    assert config.hand.write_retries == 2
+    assert config.hand.write_retry_delay == pytest.approx(0.05)
+    path = write_config(tmp_path, "hand:\n  write_retries: -1\n")
+    with pytest.raises(ConfigError):
+        load_config(path)
+    path = write_config(tmp_path, "hand:\n  write_retry_delay: -0.1\n")
+    with pytest.raises(ConfigError):
+        load_config(path)
+
+
 def test_camera_and_runtime_validation(tmp_path):
     path = write_config(tmp_path, "camera:\n  fps: 0\n")
     with pytest.raises(ConfigError):

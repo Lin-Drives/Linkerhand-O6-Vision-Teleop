@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -55,6 +55,11 @@ FINGER_CHAINS = {
 DEFAULT_LOW = np.array([100.0, 8.0, 0.52, 0.52, 0.52, 0.52], dtype=float)
 DEFAULT_HIGH = np.array([170.0, 55.0, 0.98, 0.98, 0.98, 0.98], dtype=float)
 MIN_CALIBRATION_SPAN = np.array([15.0, 5.0, 0.08, 0.08, 0.08, 0.08], dtype=float)
+# The OK threshold is placed this fraction of the way from the captured pinch
+# distance toward the captured open-hand distance, leaving margin on both
+# sides.  A pinch/open separation below MIN_PINCH_SEPARATION is not trusted.
+PINCH_THRESHOLD_FRACTION = 0.35
+MIN_PINCH_SEPARATION = 0.08
 UNITS = ("degrees", "degrees", "ratio", "ratio", "ratio", "ratio")
 
 
@@ -199,7 +204,12 @@ def extract_raw_features(image_landmarks: np.ndarray) -> RawFeatures:
 class FeatureNormalizer:
     """Maps raw per-hand signal ranges to the common 0..1 command space."""
 
-    def __init__(self, low: Sequence[float], high: Sequence[float]) -> None:
+    def __init__(
+        self,
+        low: Sequence[float],
+        high: Sequence[float],
+        pinch_threshold: Optional[float] = None,
+    ) -> None:
         self.low = np.asarray(low, dtype=float)
         self.high = np.asarray(high, dtype=float)
         if self.low.shape != (6,) or self.high.shape != (6,):
@@ -208,6 +218,12 @@ class FeatureNormalizer:
             raise ValueError("calibration values must be finite")
         if not np.all(self.high > self.low):
             raise ValueError("each calibration high value must exceed its low value")
+        if pinch_threshold is not None:
+            value = float(pinch_threshold)
+            if not np.isfinite(value) or not 0.0 < value <= 1.0:
+                raise ValueError("pinch_threshold must be in (0, 1]")
+            pinch_threshold = value
+        self.pinch_threshold = pinch_threshold
 
     @classmethod
     def from_defaults(cls) -> "FeatureNormalizer":
@@ -215,13 +231,15 @@ class FeatureNormalizer:
 
     @classmethod
     def from_ranges(
-        cls, ranges: Sequence[Sequence[float]]
+        cls,
+        ranges: Sequence[Sequence[float]],
+        pinch_threshold: Optional[float] = None,
     ) -> "FeatureNormalizer":
         if len(ranges) != 6:
             raise ValueError("expected six [low, high] ranges")
         low = [float(pair[0]) for pair in ranges]
         high = [float(pair[1]) for pair in ranges]
-        return cls(low, high)
+        return cls(low, high, pinch_threshold=pinch_threshold)
 
     def normalize(self, raw: RawFeatures) -> NormalizedPose:
         values = (raw.signals() - self.low) / (self.high - self.low)
@@ -229,25 +247,29 @@ class FeatureNormalizer:
         return NormalizedPose(extension=values, pinch_ratio=float(raw.pinch_ratio))
 
     def as_dict(self) -> Dict[str, Any]:
-        return {
+        payload: Dict[str, Any] = {
             "format": 1,
             "joints": list(JOINT_NAMES),
             "units": list(UNITS),
             "low": [float(v) for v in self.low],
             "high": [float(v) for v in self.high],
         }
+        if self.pinch_threshold is not None:
+            payload["pinch_threshold"] = float(self.pinch_threshold)
+        return payload
 
 
 @dataclass
 class CalibrationCapture:
-    """Accumulates open/fist feature samples during the wizard."""
+    """Accumulates open/fist/OK-pinch feature samples during the wizard."""
 
     open_samples: List[RawFeatures]
     fist_samples: List[RawFeatures]
+    pinch_samples: List[RawFeatures] = field(default_factory=list)
 
     @classmethod
     def empty(cls) -> "CalibrationCapture":
-        return cls(open_samples=[], fist_samples=[])
+        return cls(open_samples=[], fist_samples=[], pinch_samples=[])
 
     @staticmethod
     def _median_features(samples: Iterable[RawFeatures]) -> np.ndarray:
@@ -255,13 +277,21 @@ class CalibrationCapture:
         return np.median(matrix, axis=0)
 
     def build_normalizer(
-        self, fallback: Optional[FeatureNormalizer] = None
+        self,
+        fallback: Optional[FeatureNormalizer] = None,
+        expect_pinch: bool = False,
     ) -> Tuple[FeatureNormalizer, Optional[str]]:
         """Return a normalizer from the capture.
 
         If one joint did not show enough motion (for example the thumb was
         occluded during the open capture), only that joint falls back to its
         default range.  The returned message names the affected joint(s).
+
+        When an OK-pinch phase was captured, the user's pinch threshold is
+        derived from the median pinch distance of the OK pose and the median
+        thumb-index distance of the OPEN pose.  An unreliable pinch capture
+        leaves the threshold unset (the caller keeps its current value) and
+        appends a note.
         """
 
         if len(self.open_samples) < 3 or len(self.fist_samples) < 3:
@@ -286,14 +316,49 @@ class CalibrationCapture:
                 "none of the six joints moved between the OPEN and FIST "
                 "captures; check that the hand stays visible and try again"
             )
-        note = None
+
+        notes: List[str] = []
         if fallback_names:
-            note = (
+            notes.append(
                 "not enough motion was captured for "
                 + ", ".join(fallback_names)
                 + "; those joints use default ranges"
             )
-        return FeatureNormalizer(low=low, high=high), note
+
+        pinch_threshold: Optional[float] = None
+        if len(self.pinch_samples) >= 3:
+            open_pinch = float(
+                np.median([sample.pinch_ratio for sample in self.open_samples])
+            )
+            pinched = float(
+                np.median([sample.pinch_ratio for sample in self.pinch_samples])
+            )
+            if open_pinch - pinched >= MIN_PINCH_SEPARATION:
+                candidate = pinched + PINCH_THRESHOLD_FRACTION * (open_pinch - pinched)
+                if 0.0 < candidate <= 1.0:
+                    pinch_threshold = candidate
+                else:
+                    notes.append(
+                        "pinch threshold not updated: captured distances were out of range"
+                    )
+            elif expect_pinch:
+                notes.append(
+                    "pinch threshold not updated: the OK pinch was not distinct from OPEN"
+                )
+        elif expect_pinch:
+            notes.append(
+                "pinch threshold not updated: no clear OK pinch was captured"
+            )
+
+        note = "; ".join(notes) or None
+        return (
+            FeatureNormalizer(
+                low=low,
+                high=high,
+                pinch_threshold=pinch_threshold,
+            ),
+            note,
+        )
 
 
 def save_calibration(
@@ -320,7 +385,11 @@ def load_calibration(path: str | Path) -> Optional[FeatureNormalizer]:
         payload = json.load(handle)
     if not isinstance(payload, dict) or "low" not in payload or "high" not in payload:
         raise CalibrationError(f"malformed calibration file: {source}")
-    return FeatureNormalizer(payload["low"], payload["high"])
+    return FeatureNormalizer(
+        payload["low"],
+        payload["high"],
+        pinch_threshold=payload.get("pinch_threshold"),
+    )
 
 
 def default_feature_ranges() -> Tuple[np.ndarray, np.ndarray]:

@@ -31,7 +31,7 @@ CameraSource / VideoSource / ImageSource
         │              One-Euro filter → slew limiter → heartbeat
         │                                  │
         │                                  ▼
-        │                 O6RS485Driver / SimulatedHand
+        │       O6RS485Driver (background latest-wins writer) / SimulatedHand
         ▼
   ui.render(frame) ──► OpenCV window / headless snapshot
 ```
@@ -43,12 +43,13 @@ CameraSource / VideoSource / ImageSource
 | `camera.py` | 实时摄像头、视频文件、单张图片的帧源；统一 `open/read/close` |
 | `tracker.py` | MediaPipe Hands 封装；左右手选择；骨架绘制 |
 | `features.py` | 6 维原始特征、归一化、标定向导采样和 JSON 持久化 |
-| `calibration.py` | 1.2 s 准备 + 2.0 s 采样的开/握两个阶段，带进度 |
+| `calibration.py` | 1.2 s 准备 + 2.0 s 采样的开/握/捏合三个阶段，带进度 |
 | `gestures.py` | 静态手势分类 + 事件状态机（模式切换、预设触发、锁和释放） |
 | `mapping.py` | 6 个 0..1 信号按软限位映射到 6 个 0..255 目标；预设直出 |
 | `filters.py` | One-Euro 向量滤波、斜率限制器 |
 | `controller.py` | arm/disarm、发送节奏、最小命令间隔、心跳、失败保护 |
 | `hand/o6_rs485.py` | Modbus RTU 串口传输；身份/方向校验；读遥测和写姿态 |
+| `hand/background.py` | 真机写入包装：后台线程、最新目标优先、有界重试、失败锁存 |
 | `hand/simulator.py` | 无硬件替代：记录目标、命令计数、可打印调试 |
 | `protocol/modbus_rtu.py` | 纯函数 CRC、帧编解码、异常/长度校验 |
 | `ui.py` | 固定 1280×720 仪表盘的绘制，不持有业务状态 |
@@ -57,7 +58,7 @@ CameraSource / VideoSource / ImageSource
 
 ## 3. 单帧控制流程
 
-主循环是**单线程**的：`while running: read frame → process → render → imshow → waitKey`。没有后台读取线程，也没有异步命令队列，便于保证串口写和状态一致性。
+主循环仍是单线程：`while running: read frame → process → render → imshow → waitKey`。真机目标写入交给一个**单写者后台线程**：只保留最新目标、按 `hand.write_retries` 有限重试，失败后锁存并由主线程停发；身份读取、遥测读取和 arm 时的速度/力矩配置仍是同步调用，避免串口读和写并发交错。
 
 每帧：
 
@@ -109,22 +110,25 @@ PRESET:
 - 即使不变，每 `heartbeat` 秒重发一次（防止从站丢帧/保持）；
 - 两次发送至少间隔 `min_command_interval`；
 - O6 侧的帧间隔由驱动的 `frame_gap`（默认 30 ms）保证；
-- 串口读写都同步阻塞，因此实际控制频率受串口往返和 MediaPipe 推理时间共同限制。
+- 真机目标写入在后台线程执行；若上一次写尚未返回，新的目标只覆盖待发槽位，不排队，也不阻塞采集/渲染；
+- 单次写失败按 `hand.write_retries`（默认额外 2 次）和 `hand.write_retry_delay` 重试，重试仍失败后锁存错误、主线程解除 arm 并提示；
+- 实际控制频率仍受串口往返和 MediaPipe 推理时间限制，但串口抖动主要影响目标到达时间，不再直接冻结界面。
 
 ## 6. 标定
 
 - 归一化输入是 6 个原始特征，默认范围见 `features.py`（或配置）。归一化把张开/握拳之间的变化压缩到 0..1。
-- 标定的每个姿态阶段在 2 秒窗口内逐帧采样；只有至少 3 个有效样本时才允许构建。两个姿态各关节取中位数作为 high/low。
-- 某关节幅度不足（`MIN_CALIBRATION_SPAN`）时只回退该关节的默认范围；六个都回退则整体失败，不保存。
+- 标定的每个姿态阶段在 2 秒窗口内逐帧采样；只有至少 3 个有效样本时才允许构建。开手/握拳各关节取中位数作为 high/low。
+- 第三个“捏合”阶段采集 OK 手势（拇指与食指指尖相触、其余手指张开）的拇指-食指距离；阈值放在该距离与开手距离之间 35% 处，并用 `MIN_PINCH_SEPARATION` 拒绝区分度不足的采集。
+- 某关节幅度不足（`MIN_CALIBRATION_SPAN`）时只回退该关节的默认范围；六个都回退则整体失败，不保存。捏合区分度不足时保留当前阈值并在终端提示，不影响归一化范围。
 - 标定期间强制 `allow_send=False` 并且解除 arm；完成后不自动 arm。
-- 保存到 `config/calibration.json`，内容是原始端点、关节顺序、单位、采集时间、样本计数，方便审计。
+- 保存到 `config/calibration.json`，内容是原始端点、可选捏合阈值、关节顺序、单位、采集时间、样本计数，方便审计；旧文件没有捏合阈值时使用配置默认值。
 
 ## 7. 安全设计
 
 - 真机启动默认未 arm；仿真器默认 arm（安全，不驱动物理设备）。真机 `--auto-arm` 需要用户显式传入。
 - `probe` 只读。
 - 身份校验：自由度必须为 6，方向必须与配置一致，否则拒绝启动真机。
-- 串口写失败会捕获异常，自动停发送并保留窗口；UI 提示错误，用户可重新 arm。
+- 串口写失败先在后台按有界次数重试；重试耗尽后锁存错误，自动停发送并保留窗口，UI 提示错误，用户重新 arm 时清除错误。暂停/失败会丢弃尚未发出的待发目标。
 - 软件暂停不发送新目标，也不会主动改变最后一个目标。**它不等同于断电或断力矩**；紧急情况必须切断电源。
 - `soft_limits` 只作用于 FOLLOW 连续映射，PRESET 姿态按配置直出；修改预设时请先人工确认机械范围。
 - `hand.side` 和 `tracker.hand` 不一致时应用会打印告警，因为左右手数据语义不同。
@@ -140,6 +144,7 @@ PRESET:
 
 - 纯逻辑：CRC/帧、手势状态机、映射、滤波/限速、归一化/标定，不依赖真实硬件。
 - 假串口：在内存中模拟 Modbus 从站，验证 O6 驱动完整请求/响应路径、异常、超时、方向校验。
+- 后台写入：用可控阻塞/失败的假驱动验证最新目标覆盖、非阻塞入队、有界重试、失败锁存与清除、配置重试。
 - UI：对离屏画布渲染，检查尺寸/不抛异常。
 - 端到端：MediaPipe 加载样例图片，跑 `python -m gesture_hand` 的无窗口路径，确认快照和 PRESET 事件真实触发。
 

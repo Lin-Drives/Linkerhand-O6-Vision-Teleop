@@ -137,7 +137,7 @@ def test_calibration_session_phases_and_progress():
     assert status.phase == "open"
     assert status.capturing
     assert status.open_samples == 1
-    assert status.progress == pytest.approx(1.5 / 4.0)
+    assert status.progress == pytest.approx(1.5 / 6.0)
 
     status = session.update(2.5, sample(value=0.0))
     assert status.phase == "fist"
@@ -149,7 +149,55 @@ def test_calibration_session_phases_and_progress():
     assert status.capturing
     assert status.fist_samples == 1
 
-    status = session.update(4.0, None)
+    status = session.update(4.5, sample(pinch=0.2))
+    assert status.phase == "pinch"
+    assert not status.capturing
+    assert status.pinch_samples == 0
+
+    status = session.update(5.5, sample(pinch=0.2))
+    assert status.phase == "pinch"
+    assert status.capturing
+    assert status.pinch_samples == 1
+
+    status = session.update(6.0, None)
     assert status.finished
     assert status.progress == pytest.approx(1.0)
     assert status.phase_remaining == 0.0
+    assert status.pinch_samples == 1
+
+
+def test_calibration_derives_pinch_threshold():
+    capture = CalibrationCapture(
+        open_samples=[sample(170, 55, 1.0, pinch=0.60) for _ in range(4)],
+        fist_samples=[sample(100, 8, 0.5, pinch=0.30) for _ in range(4)],
+        pinch_samples=[sample(150, 40, 0.8, pinch=0.20) for _ in range(4)],
+    )
+    normalizer, note = capture.build_normalizer(expect_pinch=True)
+    assert note is None
+    assert normalizer.pinch_threshold == pytest.approx(0.20 + 0.35 * (0.60 - 0.20))
+
+
+def test_calibration_keeps_threshold_when_pinch_is_not_distinct():
+    capture = CalibrationCapture(
+        open_samples=[sample(170, 55, 1.0, pinch=0.60) for _ in range(4)],
+        fist_samples=[sample(100, 8, 0.5, pinch=0.30) for _ in range(4)],
+        pinch_samples=[sample(150, 40, 0.8, pinch=0.58) for _ in range(4)],
+    )
+    normalizer, note = capture.build_normalizer(expect_pinch=True)
+    assert normalizer.pinch_threshold is None
+    assert note is not None
+    assert "pinch threshold not updated" in note
+
+
+def test_calibration_round_trip_includes_pinch_threshold(tmp_path):
+    normalizer = FeatureNormalizer(
+        [100, 8, 0.5, 0.5, 0.5, 0.5],
+        [170, 55, 1.0, 1.0, 1.0, 1.0],
+        pinch_threshold=0.27,
+    )
+    path = tmp_path / "calibration.json"
+    save_calibration(path, normalizer, {"open": 5, "fist": 6, "pinch": 7})
+    loaded = load_calibration(path)
+    assert loaded is not None
+    assert loaded.pinch_threshold == pytest.approx(0.27)
+    assert json.loads(path.read_text(encoding="utf-8"))["samples"]["pinch"] == 7

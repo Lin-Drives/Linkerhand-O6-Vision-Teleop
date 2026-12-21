@@ -67,6 +67,17 @@ Linker Bot's official O6 documentation and Python SDK. No official SDK files,
 manuals, or Windows driver are distributed in this repository. Linker Hand and
 O6 are trademarks or product names of their respective owner.
 
+## Linker Sim / O6 simulation assets
+
+`sim/o6_mujoco_standalone.py` reuses the O6 open/close/pinch shaft target values
+from Linker Sim's `linker_sim_mujoco.hand.PRESETS` (Apache-2.0,
+<https://github.com/linker-bot/linker-sim-mujoco>). The script expects the
+standalone O6 MJCF and meshes from
+<https://github.com/linker-bot/linker-sim-assets> (tag `v2.0.0`, Apache-2.0),
+which are installed locally under `/Users/hpp/Work/05_Tools/Simulation/` and
+are **not** vendored in this repository. The full simulation environment has
+its own licenses and third-party notices; see that checkout for details.
+
 ## Algorithms and references
 
 The One-Euro smoothing implementation in `gesture_hand/filters.py` is original

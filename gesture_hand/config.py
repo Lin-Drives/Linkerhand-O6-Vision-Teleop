@@ -184,6 +184,10 @@ class HandConfig:
     baudrate: int = 115200
     timeout: float = 0.15
     frame_gap: float = 0.030
+    # A failed serial write is retried before the app disarms.  Writes run on
+    # a worker thread, so retries do not stall the camera/render loop.
+    write_retries: int = 2
+    write_retry_delay: float = 0.05
     speed: int = 150
     torque: int = 100
     startup_pose: str = "open"
@@ -215,6 +219,10 @@ class HandConfig:
             self.port = self.port.strip() or None
         if not 0 <= int(self.slave_id) <= 247:
             raise ConfigError("hand.slave_id must be 0..247")
+        if not 0 <= int(self.write_retries) <= 10:
+            raise ConfigError("hand.write_retries must be 0..10")
+        if float(self.write_retry_delay) < 0:
+            raise ConfigError("hand.write_retry_delay must be >= 0")
         if int(self.speed) < 0 or int(self.speed) > 255:
             raise ConfigError("hand.speed must be 0..255")
         if int(self.torque) < 0 or int(self.torque) > 255:

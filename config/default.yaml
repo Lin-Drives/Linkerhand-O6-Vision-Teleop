@@ -60,6 +60,8 @@ hand:
   baudrate: 115200
   timeout: 0.15
   frame_gap: 0.030       # official SDK value for O6 RS485
+  write_retries: 2       # extra attempts after a failed target write (0..10)
+  write_retry_delay: 0.05  # seconds between attempts; writes run off the UI thread
   speed: 150             # 0..255, applied to all joints on arm; start conservative
   torque: 100            # 0..255, applied to all joints on arm; start conservative
   startup_pose: open

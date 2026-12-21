@@ -12,6 +12,7 @@ from gesture_hand.calibration import CalibrationSession, CalibrationStatus
 from gesture_hand.config import load_config
 from gesture_hand.features import FeatureNormalizer, RawFeatures, load_calibration
 from gesture_hand.gestures import GestureEngine
+from gesture_hand.hand.background import BackgroundHandDriver
 
 ROOT = Path(__file__).resolve().parents[1]
 VICTORY = ROOT / ".artifacts" / "samples" / "victory.jpg"
@@ -80,7 +81,28 @@ def make_unopened_demo():
     return demo
 
 
-def calibration_status(open_samples=4, fist_samples=4):
+def test_real_driver_is_wrapped_in_background_writer():
+    parser = build_parser()
+    args = parser.parse_args(
+        [
+            "--image",
+            str(VICTORY),
+            "--no-display",
+            "--no-calibration",
+            "--port",
+            "/dev/cu.fake",
+        ]
+    )
+    config = load_config()
+    apply_overrides(config, args)
+    demo = Demo(config, args)
+    driver = demo._make_driver()
+    assert isinstance(driver, BackgroundHandDriver)
+    assert driver.retries == config.hand.write_retries
+    assert driver.retry_delay == pytest.approx(config.hand.write_retry_delay)
+
+
+def calibration_status(open_samples=4, fist_samples=4, pinch_samples=0):
     return CalibrationStatus(
         phase="done",
         instruction="Calibration captured",
@@ -91,6 +113,7 @@ def calibration_status(open_samples=4, fist_samples=4):
         open_samples=open_samples,
         fist_samples=fist_samples,
         progress=1.0,
+        pinch_samples=pinch_samples,
     )
 
 
@@ -116,6 +139,36 @@ def test_finish_calibration_applies_and_saves(tmp_path):
     assert loaded is not None
     assert loaded.low[0] == pytest.approx(100.0)
     assert loaded.high[0] == pytest.approx(170.0)
+
+
+def test_finish_calibration_applies_and_saves_pinch_threshold(tmp_path):
+    demo = make_unopened_demo()
+    demo.normalizer = FeatureNormalizer.from_defaults()
+    demo.calibration_path = tmp_path / "calibration.json"
+    demo._calibration = CalibrationSession(start_time=0.0)
+    open_hand = RawFeatures(170.0, 55.0, 1.0, 1.0, 1.0, 1.0, 0.60)
+    fist = RawFeatures(100.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.30)
+    pinch = RawFeatures(150.0, 40.0, 0.8, 1.0, 1.0, 1.0, 0.20)
+    demo._calibration.captured.open_samples = [open_hand] * 4
+    demo._calibration.captured.fist_samples = [fist] * 4
+    demo._calibration.captured.pinch_samples = [pinch] * 4
+
+    demo._finish_calibration(calibration_status(4, 4, 4), now=10.0)
+
+    assert demo.config.gestures.thresholds.pinch_ratio == pytest.approx(0.34)
+    loaded = load_calibration(demo.calibration_path)
+    assert loaded is not None
+    assert loaded.pinch_threshold == pytest.approx(0.34)
+
+    # Simulate the next start: the saved threshold must be applied to gestures.
+    next_run = make_unopened_demo()
+    next_run.args.no_calibration = False
+    next_run.config.features.calibration_file = str(demo.calibration_path)
+    normalizer, source, _ = next_run._load_normalizer()
+    assert source == "personal calibration"
+    assert normalizer is not None
+    assert normalizer.pinch_threshold == pytest.approx(0.34)
+    assert next_run.config.gestures.thresholds.pinch_ratio == pytest.approx(0.34)
 
 
 def test_finish_calibration_keeps_old_ranges_on_failure(tmp_path):
